@@ -601,18 +601,36 @@ def _extract_combined_extras(raw_rows: list[dict[str, Any]], headers: list[str],
                 })
                 if "alt" in rt.lower():
                     alt_label = f"{resolved_src} ({src})" if resolved_src != src else src
-                    sup_map[(alt_label, prod)] = {
-                        "supplier": alt_label,
+                    sup_map[(src, prod)] = {
+                        "supplier": resolved_src if resolved_src != src else alt_label,
                         "supplier_code": src,
                         "product": prod,
                         "lead_time": float(td if td and td > 0 else 2.0),
                         "cost": float(uc if uc and uc > 0 else 22.0),
                         "reliability": 0.93,
                         "status": "active",
+                        "served_warehouses": [loc] if loc else [],
                     }
             quotes_by_key[key] = parsed_q
 
-    # Resolve source_label after full pass so W1/W2/S1 map cleanly even if quote appeared before warehouse definition
+    # Resolve source_label & alt supplier metadata after full pass
+    sup_meta_by_code: dict[str, dict[str, Any]] = {}
+    for s_entry in sup_map.values():
+        sc = str(s_entry.get("supplier_code") or "")
+        if sc and (s_entry.get("city") or s_entry.get("lat") is not None or s_entry.get("supplier") != sc):
+            sup_meta_by_code.setdefault(sc, s_entry)
+
+    for s_entry in sup_map.values():
+        sc = str(s_entry.get("supplier_code") or "")
+        if sc in sup_id_to_name and s_entry.get("supplier") == sc:
+            s_entry["supplier"] = sup_id_to_name[sc]
+        if sc in sup_meta_by_code and not s_entry.get("city") and s_entry.get("lat") is None:
+            rich = sup_meta_by_code[sc]
+            s_entry["city"] = rich.get("city", "")
+            s_entry["country"] = rich.get("country", "")
+            s_entry["lat"] = rich.get("lat")
+            s_entry["lng"] = rich.get("lng")
+
     for qlist in quotes_by_key.values():
         for q in qlist:
             sc = q["source_code"]

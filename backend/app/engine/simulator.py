@@ -671,8 +671,30 @@ def _build_uploaded_dataset_snapshot(
                 "lead_time_days": max(1, int(round(float(s.get("lead_time", 5))))),
             }
         else:
-            existing_whs = set(sup_by_code[code].get("served_warehouses", [])) | served_whs
-            sup_by_code[code]["served_warehouses"] = sorted(existing_whs)
+            existing = sup_by_code[code]
+            existing_whs = set(existing.get("served_warehouses", [])) | served_whs
+            existing["served_warehouses"] = sorted(existing_whs)
+            # Upgrade placeholder name/estimated coords if a later row provides richer supplier/city/coords
+            cand_name = str(s["supplier"]).strip()
+            if existing["name"] == code and cand_name and cand_name != code:
+                existing["name"] = cand_name
+            if existing.get("coordinate_source") == "estimated" and (s.get("city") or s.get("lat") is not None):
+                geo = resolve_location_coords(
+                    name=cand_name or existing["name"],
+                    code=code,
+                    city=str(s.get("city") or ""),
+                    country=str(s.get("country") or ""),
+                    lat=s.get("lat"),
+                    lng=s.get("lng"),
+                    fallback_coords=wh_coord_map.get(sorted(existing_whs)[0], (21.1458, 79.0882)),
+                    try_live_geocode=True,
+                )
+                if geo["coordinate_source"] != "estimated":
+                    existing["city"] = geo["city"]
+                    existing["country"] = geo["country"]
+                    existing["lat"] = geo["lat"]
+                    existing["lng"] = geo["lng"]
+                    existing["coordinate_source"] = geo["coordinate_source"]
 
     if not sup_by_code:
         anchor_coords = wh_coord_map.get(wh_codes[0], (21.1458, 79.0882))
