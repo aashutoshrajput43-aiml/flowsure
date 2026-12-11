@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import "leaflet/dist/leaflet.css";
 import {
   CartesianGrid,
   Line,
@@ -386,6 +387,72 @@ export function DisruptionNetworkGraph({
   );
 }
 
+type WarehousePinInput =
+  | string
+  | {
+      code: string;
+      name: string;
+      city?: string;
+      country?: string;
+      lat: number;
+      lng: number;
+      coordinate_source?: string;
+      sku_count?: number;
+      total_stock?: number;
+    };
+
+type ResolvedWarehousePin = {
+  code: string;
+  name: string;
+  city: string;
+  country: string;
+  lat: number;
+  lng: number;
+  coordinate_source: string;
+  sku_count?: number;
+  total_stock?: number;
+};
+
+const FALLBACK_HUB_COORDS: Array<[string, { city: string; country: string; lat: number; lng: number }]> = [
+  ["wh-pune", { city: "Pune", country: "India", lat: 18.5204, lng: 73.8567 }],
+  ["wh-blr", { city: "Bengaluru", country: "India", lat: 12.9716, lng: 77.5946 }],
+  ["wh-main", { city: "Mumbai", country: "India", lat: 19.076, lng: 72.8777 }],
+  ["delhi", { city: "Delhi", country: "India", lat: 28.6139, lng: 77.209 }],
+  ["mumbai", { city: "Mumbai", country: "India", lat: 19.076, lng: 72.8777 }],
+  ["bengaluru", { city: "Bengaluru", country: "India", lat: 12.9716, lng: 77.5946 }],
+  ["bangalore", { city: "Bengaluru", country: "India", lat: 12.9716, lng: 77.5946 }],
+  ["pune", { city: "Pune", country: "India", lat: 18.5204, lng: 73.8567 }],
+  ["chennai", { city: "Chennai", country: "India", lat: 13.0827, lng: 80.2707 }],
+  ["hyderabad", { city: "Hyderabad", country: "India", lat: 17.385, lng: 78.4867 }],
+  ["kolkata", { city: "Kolkata", country: "India", lat: 22.5726, lng: 88.3639 }],
+  ["ahmedabad", { city: "Ahmedabad", country: "India", lat: 23.0225, lng: 72.5714 }],
+  ["indore", { city: "Indore", country: "India", lat: 22.7196, lng: 75.8577 }],
+  ["rau", { city: "Rau, Indore", country: "India", lat: 22.6376, lng: 75.8054 }],
+  ["pithampur", { city: "Pithampur", country: "India", lat: 22.6056, lng: 75.6939 }],
+];
+
+function coordBadgeLabel(src?: string): string {
+  if (src === "exact") return "CSV/DB Coords";
+  if (src === "city_match") return "City Pin";
+  if (src === "geocoded") return "Geocoded";
+  if (src === "country_match") return "Country Pin";
+  return "Approx. Pin";
+}
+
+function validLatLng(lat: unknown, lng: unknown): boolean {
+  return (
+    typeof lat === "number" &&
+    typeof lng === "number" &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    !(Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  );
+}
+
 /* 4. Geographic Supplier & Warehouse Map (Leaflet + OpenStreetMap / Mapbox + fallback) */
 export function GeographicNetworkMap({
   suppliers,
@@ -394,28 +461,93 @@ export function GeographicNetworkMap({
   onSelectSupplier,
 }: {
   suppliers: SimulationResult["supplier_health"];
-  warehouses?: string[];
+  warehouses?: WarehousePinInput[];
   mapboxToken?: string | null;
   onSelectSupplier: (code: string) => void;
 }) {
   const mapRef = useRef<HTMLDivElement | null>(null);
+  const leafletMapRef = useRef<{
+    fitBounds: (b: unknown, opts?: unknown) => void;
+    flyTo: (latlng: [number, number], zoom: number, opts?: unknown) => void;
+    invalidateSize: () => void;
+    remove: () => void;
+  } | null>(null);
+  const boundsRef = useRef<unknown>(null);
+  const markerLookupRef = useRef<Map<string, { openPopup: () => void; lat: number; lng: number }>>(new Map());
   const [leafletFailed, setLeafletFailed] = useState(false);
 
-  const knownWarehouseCoords: Record<string, { name: string; lat: number; lng: number }> = {
-    "WH-PUNE": { name: "Pune Assembly Line", lat: 18.5204, lng: 73.8567 },
-    "WH-BLR": { name: "Bengaluru Buffer DC", lat: 12.9716, lng: 77.5946 },
-    "WH-MAIN": { name: "Main Plant Warehouse", lat: 19.076, lng: 72.8777 },
-  };
-  const resolvedWarehouses = warehouses.map((code) => {
-    const known = knownWarehouseCoords[code];
-    return known
-      ? { code, ...known }
-      : { code, name: code, lat: suppliers[0]?.lat ?? 18.5204, lng: suppliers[0]?.lng ?? 73.8567 };
-  });
+  const resolvedWarehouses = useMemo<ResolvedWarehousePin[]>(() => {
+    return warehouses.map((w) => {
+      if (typeof w !== "string" && validLatLng(w.lat, w.lng)) {
+        return {
+          code: w.code,
+          name: w.name || w.code,
+          city: w.city || w.name || w.code,
+          country: w.country || "India",
+          lat: w.lat,
+          lng: w.lng,
+          coordinate_source: w.coordinate_source || "exact",
+          sku_count: w.sku_count,
+          total_stock: w.total_stock,
+        };
+      }
+      const code = typeof w === "string" ? w : w.code;
+      const low = code.toLowerCase();
+      for (const [k, info] of FALLBACK_HUB_COORDS) {
+        if (low.includes(k)) {
+          return {
+            code,
+            name: code,
+            city: info.city,
+            country: info.country,
+            lat: info.lat,
+            lng: info.lng,
+            coordinate_source: "city_match",
+          };
+        }
+      }
+      return {
+        code,
+        name: code,
+        city: code,
+        country: "India",
+        lat: 21.1458,
+        lng: 79.0882,
+        coordinate_source: "estimated",
+      };
+    });
+  }, [warehouses]);
+
+  const validSuppliers = useMemo(
+    () => suppliers.filter((s) => validLatLng(s.lat, s.lng)),
+    [suppliers]
+  );
+
+  const whKey = resolvedWarehouses.map((w) => `${w.code}:${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join("|");
+  const supKey = validSuppliers
+    .map((s) => `${s.code}:${s.lat.toFixed(4)},${s.lng.toFixed(4)}:${s.status}:${(s.served_warehouses || []).join(",")}`)
+    .join("|");
+
+  function focusPin(key: string, lat: number, lng: number) {
+    const map = leafletMapRef.current;
+    if (map) {
+      map.flyTo([lat, lng], 7, { duration: 0.55 });
+    }
+    const marker = markerLookupRef.current.get(key);
+    if (marker) {
+      marker.openPopup();
+    }
+  }
+
+  function resetBounds() {
+    if (leafletMapRef.current && boundsRef.current) {
+      leafletMapRef.current.fitBounds(boundsRef.current, { padding: [38, 38], maxZoom: 10 });
+    }
+  }
 
   useEffect(() => {
-    let mapInstance: { remove: () => void } | null = null;
     let active = true;
+    markerLookupRef.current.clear();
 
     async function initMap() {
       if (!mapRef.current) return;
@@ -423,21 +555,18 @@ export function GeographicNetworkMap({
         const L = (await import("leaflet")).default;
         if (!active || !mapRef.current) return;
 
-        if (!document.getElementById("leaflet-css-cdn")) {
-          const link = document.createElement("link");
-          link.id = "leaflet-css-cdn";
-          link.rel = "stylesheet";
-          link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-          document.head.appendChild(link);
-        }
+        const allPoints: Array<[number, number]> = [
+          ...resolvedWarehouses.map((w): [number, number] => [w.lat, w.lng]),
+          ...validSuppliers.map((s): [number, number] => [s.lat, s.lng]),
+        ];
+        const centerLat = allPoints[0]?.[0] ?? 21.1458;
+        const centerLng = allPoints[0]?.[1] ?? 79.0882;
 
-        const centerLat = resolvedWarehouses[0]?.lat ?? suppliers[0]?.lat ?? 20.0;
-        const centerLng = resolvedWarehouses[0]?.lng ?? suppliers[0]?.lng ?? 78.0;
         const map = L.map(mapRef.current, { zoomControl: true, attributionControl: true }).setView(
           [centerLat, centerLng],
-          4
+          5
         );
-        mapInstance = map;
+        leafletMapRef.current = map;
 
         if (mapboxToken) {
           L.tileLayer(
@@ -451,50 +580,86 @@ export function GeographicNetworkMap({
           }).addTo(map);
         }
 
+        const whByKey = new Map<string, ResolvedWarehousePin>();
         resolvedWarehouses.forEach((w) => {
-          L.circleMarker([w.lat, w.lng], {
-            radius: 7,
-            color: "#175963",
-            fillColor: "#175963",
-            fillOpacity: 0.9,
+          whByKey.set(w.code.toLowerCase(), w);
+          whByKey.set(w.name.toLowerCase(), w);
+
+          const marker = L.circleMarker([w.lat, w.lng], {
+            radius: 9,
+            color: "#ffffff",
+            weight: 2.5,
+            fillColor: "#0E4F5C",
+            fillOpacity: 0.96,
           })
-            .bindPopup(`<b>${w.code}</b><br/>${w.name}`)
+            .bindTooltip(w.name, { direction: "top", offset: [0, -8] })
+            .bindPopup(
+              `<b>Warehouse: ${w.name}</b><br/>${w.city}, ${w.country}<br/>Coords: ${w.lat.toFixed(4)}, ${w.lng.toFixed(4)} (${coordBadgeLabel(w.coordinate_source)})${
+                w.sku_count != null ? `<br/>SKUs: ${w.sku_count} · Stock: ${w.total_stock ?? 0}u` : ""
+              }`
+            )
             .addTo(map);
+          markerLookupRef.current.set(`wh:${w.code}`, { openPopup: () => marker.openPopup(), lat: w.lat, lng: w.lng });
         });
 
-        const anchorLat = resolvedWarehouses[0]?.lat ?? centerLat;
-        const anchorLng = resolvedWarehouses[0]?.lng ?? centerLng;
-
-        suppliers.forEach((s) => {
+        validSuppliers.forEach((s) => {
           const isDisrupted = s.status === "disrupted";
           const color = isDisrupted ? "#A23B32" : s.status === "qualified_inactive" ? "#9E6319" : "#276444";
           const marker = L.circleMarker([s.lat, s.lng], {
             radius: isDisrupted ? 9 : 7,
-            color,
+            color: "#ffffff",
+            weight: 2,
             fillColor: color,
-            fillOpacity: 0.85,
+            fillOpacity: 0.92,
           })
+            .bindTooltip(`${s.name} (${s.city})`, { direction: "top", offset: [0, -6] })
             .bindPopup(
-              `<b>${s.code} — ${s.name}</b><br/>${s.city}, ${s.country}<br/>Status: ${s.status} (${s.effective_capacity_pct}% cap)<br/>Resilience: ${s.resilience_score}/100`
+              `<b>${s.code} — ${s.name}</b><br/>${s.city}, ${s.country}<br/>Coords: ${s.lat.toFixed(4)}, ${s.lng.toFixed(4)} (${coordBadgeLabel(s.coordinate_source)})<br/>Status: ${s.status} (${s.effective_capacity_pct}% cap)<br/>Resilience: ${s.resilience_score}/100`
             )
             .addTo(map);
           marker.on("click", () => onSelectSupplier(s.code));
+          markerLookupRef.current.set(`sup:${s.code}`, { openPopup: () => marker.openPopup(), lat: s.lat, lng: s.lng });
 
-          if (resolvedWarehouses.length > 0) {
+          // Draw corridors only to the warehouses this supplier actually serves
+          const targetPins: ResolvedWarehousePin[] = [];
+          const servedList = s.served_warehouses || [];
+          for (const targetName of servedList) {
+            const hit = whByKey.get(targetName.toLowerCase());
+            if (hit && !targetPins.some((p) => p.code === hit.code)) {
+              targetPins.push(hit);
+            }
+          }
+          if (targetPins.length === 0 && resolvedWarehouses.length > 0) {
+            targetPins.push(resolvedWarehouses[0]);
+          }
+
+          targetPins.forEach((whTarget) => {
             L.polyline(
               [
                 [s.lat, s.lng],
-                [anchorLat, anchorLng],
+                [whTarget.lat, whTarget.lng],
               ],
               {
                 color,
-                weight: isDisrupted ? 2.5 : 1.2,
+                weight: isDisrupted ? 2.5 : 1.5,
                 dashArray: isDisrupted ? "6 4" : undefined,
-                opacity: 0.75,
+                opacity: 0.78,
               }
             ).addTo(map);
-          }
+          });
         });
+
+        if (allPoints.length > 1) {
+          const bounds = L.latLngBounds(allPoints);
+          boundsRef.current = bounds;
+          map.fitBounds(bounds, { padding: [38, 38], maxZoom: 10 });
+        } else if (allPoints.length === 1) {
+          map.setView(allPoints[0], 8);
+        }
+
+        setTimeout(() => {
+          if (active) map.invalidateSize();
+        }, 120);
       } catch {
         setLeafletFailed(true);
       }
@@ -503,9 +668,12 @@ export function GeographicNetworkMap({
     initMap();
     return () => {
       active = false;
-      if (mapInstance) mapInstance.remove();
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+      }
     };
-  }, [suppliers, warehouses.join(","), mapboxToken]);
+  }, [whKey, supKey, mapboxToken]);
 
   return (
     <div className="border border-[var(--border)] bg-[var(--bg-panel)] p-4">
@@ -515,9 +683,16 @@ export function GeographicNetworkMap({
             Geographic Supplier & Warehouse Corridor Map
           </h3>
           <p className="text-[11px] text-[var(--ink-muted)]">
-            Deep petrol = Warehouses · Evergreen = Active suppliers · Brick dashed = Disrupted corridor · Amber = Qualified inactive backup
+            Petrol = Warehouses ({resolvedWarehouses.length}) · Evergreen = Active suppliers · Brick dashed = Disrupted corridor · Amber = Backup
           </p>
         </div>
+        <button
+          type="button"
+          onClick={resetBounds}
+          className="rounded-[6px] border border-[var(--border)] px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:border-[var(--petrol)] hover:text-[var(--ink)]"
+        >
+          Fit all pins
+        </button>
       </div>
 
       {!leafletFailed ? (
@@ -528,38 +703,75 @@ export function GeographicNetworkMap({
         />
       ) : (
         <div className="border border-[var(--border)] bg-[var(--bg-elevated)] p-3 text-xs">
-          Map tile renderer unavailable offline — listing verified coordinates.
+          Map tile renderer unavailable offline — listing resolved coordinates below.
         </div>
       )}
 
-      {/* Accessible coordinate & corridor table */}
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {suppliers.map((s) => (
-          <button
-            key={s.code}
-            type="button"
-            onClick={() => onSelectSupplier(s.code)}
-            className="flex items-center justify-between border border-[var(--border)] px-2.5 py-2 text-left text-xs hover:border-[var(--petrol)]"
-          >
-            <div>
-              <div className="font-mono-tabular font-semibold">{s.code}</div>
-              <div className="text-[11px] text-[var(--ink-muted)]">
-                {s.city}, {s.country} ({s.lat.toFixed(2)}, {s.lng.toFixed(2)})
-              </div>
-            </div>
-            <span
-              className={`px-1.5 py-0.5 text-[10px] font-semibold ${
-                s.status === "disrupted"
-                  ? "bg-[var(--brick-soft)] text-[var(--brick)]"
-                  : s.status === "qualified_inactive"
-                  ? "bg-[var(--amber-soft)] text-[var(--amber)]"
-                  : "bg-[var(--evergreen-soft)] text-[var(--evergreen)]"
-              }`}
+      {/* Warehouse Pins */}
+      {resolvedWarehouses.length > 0 && (
+        <div className="mt-3">
+          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
+            Warehouses / Hubs
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {resolvedWarehouses.map((w) => (
+              <button
+                key={w.code}
+                type="button"
+                onClick={() => focusPin(`wh:${w.code}`, w.lat, w.lng)}
+                className="flex items-center justify-between border border-[var(--border)] px-2.5 py-2 text-left text-xs hover:border-[var(--petrol)]"
+              >
+                <div>
+                  <div className="font-mono-tabular font-semibold">{w.name}</div>
+                  <div className="text-[11px] text-[var(--ink-muted)]">
+                    {w.city}, {w.country} ({w.lat.toFixed(2)}, {w.lng.toFixed(2)})
+                  </div>
+                </div>
+                <span className="bg-[var(--petrol)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--petrol)]">
+                  {coordBadgeLabel(w.coordinate_source)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Supplier Pins */}
+      <div className="mt-3">
+        <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
+          Suppliers
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {validSuppliers.map((s) => (
+            <button
+              key={s.code}
+              type="button"
+              onClick={() => {
+                focusPin(`sup:${s.code}`, s.lat, s.lng);
+                onSelectSupplier(s.code);
+              }}
+              className="flex items-center justify-between border border-[var(--border)] px-2.5 py-2 text-left text-xs hover:border-[var(--petrol)]"
             >
-              {s.effective_capacity_pct}% cap
-            </span>
-          </button>
-        ))}
+              <div>
+                <div className="font-mono-tabular font-semibold">{s.name}</div>
+                <div className="text-[11px] text-[var(--ink-muted)]">
+                  {s.city}, {s.country} ({s.lat.toFixed(2)}, {s.lng.toFixed(2)}) · {coordBadgeLabel(s.coordinate_source)}
+                </div>
+              </div>
+              <span
+                className={`px-1.5 py-0.5 text-[10px] font-semibold ${
+                  s.status === "disrupted"
+                    ? "bg-[var(--brick-soft)] text-[var(--brick)]"
+                    : s.status === "qualified_inactive"
+                    ? "bg-[var(--amber-soft)] text-[var(--amber)]"
+                    : "bg-[var(--evergreen-soft)] text-[var(--evergreen)]"
+                }`}
+              >
+                {s.effective_capacity_pct}% cap
+              </span>
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

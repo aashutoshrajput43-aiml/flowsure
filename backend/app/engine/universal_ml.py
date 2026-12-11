@@ -198,6 +198,8 @@ FIELD_SYNONYMS: dict[DatasetKind, dict[str, tuple[str, ...]]] = {
         "stock": ("current_stock_units", "stock", "inventory", "on_hand", "quantity_available", "on_hand_qty", "current_stock", "qty"),
         "location": ("warehouse_name", "warehouse", "location", "store", "region", "warehouse_code", "warehouse_id", "branch"),
         "safety_stock": ("safety_stock", "safety_stock_qty", "min_stock", "buffer"),
+        "lat": ("warehouse_lat", "wh_lat", "lat", "latitude"),
+        "lng": ("warehouse_lng", "wh_lng", "lng", "lon", "long", "longitude"),
     },
     "suppliers": {
         "supplier": ("supplier_name", "supplier", "vendor", "supplier_code", "primary_supplier_id", "name"),
@@ -206,6 +208,10 @@ FIELD_SYNONYMS: dict[DatasetKind, dict[str, tuple[str, ...]]] = {
         "product": ("product_name", "product", "item", "sku", "product_id"),
         "reliability": ("reliability", "rating", "score", "otd_score", "otd"),
         "status": ("status", "active", "supplier_status"),
+        "city": ("supplier_city", "origin_city", "city", "town"),
+        "country": ("supplier_country", "country", "nation"),
+        "lat": ("supplier_lat", "lat", "latitude"),
+        "lng": ("supplier_lng", "supplier_lon", "lng", "lon", "longitude"),
     },
 }
 
@@ -481,6 +487,14 @@ def _extract_combined_extras(raw_rows: list[dict[str, Any]], headers: list[str],
     sup_id_col = norm_lookup.get("primary_supplier_id")
     lt_days_col = norm_lookup.get("lead_time_days") or norm_lookup.get("lead_time") or norm_lookup.get("delivery_days")
     lt_weeks_col = norm_lookup.get("supplier_lead_weeks")
+    sup_city_col = norm_lookup.get("supplier_city") or norm_lookup.get("origin_city") or norm_lookup.get("city")
+    sup_country_col = norm_lookup.get("supplier_country") or norm_lookup.get("country")
+    sup_lat_col = norm_lookup.get("supplier_lat") or norm_lookup.get("lat") or norm_lookup.get("latitude")
+    sup_lng_col = norm_lookup.get("supplier_lng") or norm_lookup.get("supplier_lon") or norm_lookup.get("lng") or norm_lookup.get("lon") or norm_lookup.get("longitude")
+    wh_lat_col = norm_lookup.get("warehouse_lat") or norm_lookup.get("wh_lat")
+    wh_lng_col = norm_lookup.get("warehouse_lng") or norm_lookup.get("wh_lng")
+    unit_cost_col = norm_lookup.get("primary_unit_cost") or norm_lookup.get("unit_cost") or norm_lookup.get("cost")
+    sup_status_col = norm_lookup.get("primary_supplier_status") or norm_lookup.get("supplier_status") or norm_lookup.get("status")
 
     order_id_col = norm_lookup.get("order_ids") or norm_lookup.get("order_id")
     order_qty_col = norm_lookup.get("total_ordered_units") or norm_lookup.get("order_qty")
@@ -519,6 +533,8 @@ def _extract_combined_extras(raw_rows: list[dict[str, Any]], headers: list[str],
                     "location": loc,
                     "stock": float(stk),
                     "safety_stock": 0.0,
+                    "lat": _to_float_clean(r.get(wh_lat_col)) if wh_lat_col else None,
+                    "lng": _to_float_clean(r.get(wh_lng_col)) if wh_lng_col else None,
                 }
 
         if prod and sup_col and r.get(sup_col):
@@ -531,14 +547,25 @@ def _extract_combined_extras(raw_rows: list[dict[str, Any]], headers: list[str],
                 wks = _to_float_clean(r.get(lt_weeks_col))
                 if wks is not None:
                     lt = wks * 7.0
+            uc_val = _to_float_clean(r.get(unit_cost_col)) if unit_cost_col else None
+            st_val = _normalize_status(r.get(sup_status_col)) if sup_status_col and r.get(sup_status_col) else "active"
+            prev_entry = sup_map.get((s_name, prod))
+            served_whs = set(prev_entry.get("served_warehouses", [])) if prev_entry else set()
+            if loc:
+                served_whs.add(loc)
             sup_map[(s_name, prod)] = {
                 "supplier": s_name,
                 "supplier_code": s_code,
                 "product": prod,
                 "lead_time": float(lt if lt and lt > 0 else 7.0),
-                "cost": 25.0,
+                "cost": float(uc_val if uc_val and uc_val > 0 else 25.0),
                 "reliability": 0.88,
-                "status": "active",
+                "status": st_val,
+                "city": str(r.get(sup_city_col) or "").strip() if sup_city_col else "",
+                "country": str(r.get(sup_country_col) or "").strip() if sup_country_col else "",
+                "lat": _to_float_clean(r.get(sup_lat_col)) if sup_lat_col else None,
+                "lng": _to_float_clean(r.get(sup_lng_col)) if sup_lng_col else None,
+                "served_warehouses": sorted(served_whs),
             }
 
         key = f"{prod}::{loc}"
@@ -748,6 +775,8 @@ def _load_effective_datasets(conn, org_id: str) -> dict[str, Any]:
                         "location": loc,
                         "stock": float(stk),
                         "safety_stock": max(0.0, float(ss or 0.0)),
+                        "lat": _to_float_clean(r.get(m["lat"])) if m.get("lat") else None,
+                        "lng": _to_float_clean(r.get(m["lng"])) if m.get("lng") else None,
                     })
     elif combined_extras["inventory"]:
         inv_rows = combined_extras["inventory"]
@@ -830,6 +859,10 @@ def _load_effective_datasets(conn, org_id: str) -> dict[str, Any]:
                         "cost": float(cost),
                         "reliability": rel,
                         "status": st,
+                        "city": str(r.get(m["city"]) or "").strip() if m.get("city") else "",
+                        "country": str(r.get(m["country"]) or "").strip() if m.get("country") else "",
+                        "lat": _to_float_clean(r.get(m["lat"])) if m.get("lat") else None,
+                        "lng": _to_float_clean(r.get(m["lng"])) if m.get("lng") else None,
                     })
     elif combined_extras["suppliers"]:
         sup_rows = combined_extras["suppliers"]

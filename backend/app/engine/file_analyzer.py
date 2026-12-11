@@ -650,13 +650,25 @@ def commit_file_analysis_to_workspace(
     new_v = f"v{int(cur_v[1:]) + 1}" if cur_v.startswith("v") and cur_v[1:].isdigit() else f"{cur_v}+1"
     conn.execute("UPDATE organizations SET dataset_version = ? WHERE id = ?", (new_v, org_id))
 
+    from .geo import resolve_location_coords
+
     committed_rows = 0
     for r in analysis.get("all_rows", []):
-        wh = r["warehouse"].upper()
+        wh_raw = r["warehouse"]
+        wh = wh_raw.upper()
         sku = r["sku"].upper()
+        wh_geo = resolve_location_coords(name=wh_raw, code=wh)
         conn.execute(
-            "INSERT OR IGNORE INTO warehouses (id, org_id, code, name, city, country, lat, lng, is_assembly) VALUES (?, ?, ?, ?, ?, 'India', 20.59, 78.96, 1)",
-            (f"{org_id}-{wh}", org_id, wh, wh, wh),
+            """
+            INSERT INTO warehouses (id, org_id, code, name, city, country, lat, lng, is_assembly)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+            ON CONFLICT(org_id, code) DO UPDATE SET
+                city = excluded.city,
+                country = excluded.country,
+                lat = excluded.lat,
+                lng = excluded.lng
+            """,
+            (f"{org_id}-{wh}", org_id, wh, wh_raw, wh_geo["city"], wh_geo["country"], wh_geo["lat"], wh_geo["lng"]),
         )
         conn.execute(
             """

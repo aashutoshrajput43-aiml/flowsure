@@ -262,6 +262,7 @@ class SimulationResult(BaseModel):
     network_graph: dict[str, Any]
     gantt_timeline: list[dict[str, Any]]
     supplier_health: list[dict[str, Any]]
+    warehouses: list[dict[str, Any]] = Field(default_factory=list)
     risk_thresholds: dict[str, Any]
     active_decisions_applied: int
 

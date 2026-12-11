@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date, timedelta
+import math
 from typing import Any, Optional
+
+from .geo import resolve_location_coords
 
 from ..models import (
     ComponentShortage,
@@ -576,50 +579,90 @@ def _build_uploaded_dataset_snapshot(
     if not wh_codes:
         wh_codes = ["MAIN"]
 
-    city_coords = {
-        "pune": (18.5204, 73.8567),
-        "blr": (12.9716, 77.5946),
-        "bangalore": (12.9716, 77.5946),
-        "bengaluru": (12.9716, 77.5946),
-        "indore": (22.7196, 75.8577),
-        "rau": (22.6376, 75.8054),
-        "pithampur": (22.6056, 75.6939),
-        "mumbai": (19.0760, 72.8777),
-        "delhi": (28.6139, 77.2090),
-        "chennai": (13.0827, 80.2707),
-        "hyderabad": (17.3850, 78.4867),
-    }
+    wh_explicit_coords: dict[str, tuple[Any, Any]] = {}
+    for r in inv_rows:
+        loc_k = str(r.get("location") or "").strip()
+        if loc_k and r.get("lat") is not None and r.get("lng") is not None:
+            wh_explicit_coords[loc_k] = (r.get("lat"), r.get("lng"))
 
     warehouses = []
+    wh_coord_map: dict[str, tuple[float, float]] = {}
     for idx_w, wc in enumerate(wh_codes):
-        lat, lng = (20.5937 + idx_w * 0.4, 78.9629 + idx_w * 0.4)
-        low_w = wc.lower()
-        for ck, coords in city_coords.items():
-            if ck in low_w:
-                lat, lng = coords
-                break
+        exp_lat, exp_lng = wh_explicit_coords.get(wc, (None, None))
+        geo = resolve_location_coords(
+            name=wc,
+            code=wc,
+            lat=exp_lat,
+            lng=exp_lng,
+            fallback_coords=(21.1458 + (idx_w % 3) * 0.12, 79.0882 + (idx_w // 3) * 0.12),
+        )
+        wh_coord_map[wc] = (geo["lat"], geo["lng"])
         warehouses.append({
             "code": wc,
             "name": wc,
-            "city": wc,
-            "country": "India",
-            "lat": lat,
-            "lng": lng,
+            "city": geo["city"],
+            "country": geo["country"],
+            "lat": geo["lat"],
+            "lng": geo["lng"],
+            "coordinate_source": geo["coordinate_source"],
             "is_assembly": 1 if idx_w == 0 else 0,
         })
 
-    # Deduplicate suppliers
+    # Map products -> warehouses so suppliers link cleanly to the hubs they serve
+    wh_by_product: dict[str, set[str]] = defaultdict(set)
+    for r in inv_rows:
+        if r.get("product") and r.get("location"):
+            wh_by_product[str(r["product"]).strip().lower()].add(str(r["location"]).strip())
+    for r in sales_rows:
+        if r.get("product") and r.get("location"):
+            wh_by_product[str(r["product"]).strip().lower()].add(str(r["location"]).strip())
+
+    # Deduplicate suppliers & resolve authentic coordinates
     sup_by_code: dict[str, dict[str, Any]] = {}
+    used_est_coords: set[tuple[float, float]] = set()
     for idx_s, s in enumerate(sup_rows):
         code = str(s.get("supplier_code") or s["supplier"]).strip()
+        prod_k = str(s.get("product") or "").strip().lower()
+        served_whs = set(s.get("served_warehouses") or []) | wh_by_product.get(prod_k, set())
+        if not served_whs and wh_codes:
+            served_whs = {wh_codes[0]}
+
         if code not in sup_by_code:
+            anchor_wh = sorted(served_whs)[0] if served_whs else wh_codes[0]
+            anchor_coords = wh_coord_map.get(anchor_wh, (21.1458, 79.0882))
+            geo = resolve_location_coords(
+                name=str(s["supplier"]),
+                code=code,
+                city=str(s.get("city") or ""),
+                country=str(s.get("country") or ""),
+                lat=s.get("lat"),
+                lng=s.get("lng"),
+                fallback_coords=anchor_coords,
+                try_live_geocode=True,
+            )
+            la, ln = geo["lat"], geo["lng"]
+            if geo["coordinate_source"] == "estimated":
+                # Keep estimated pins near their served warehouse without overlapping invisibly
+                attempt = 0
+                while (round(la, 3), round(ln, 3)) in used_est_coords or (
+                    abs(la - anchor_coords[0]) < 0.01 and abs(ln - anchor_coords[1]) < 0.01
+                ):
+                    angle = (idx_s + attempt + 1) * 1.15
+                    radius = 0.14 + 0.04 * attempt
+                    la = round(anchor_coords[0] + radius * math.sin(angle), 5)
+                    ln = round(anchor_coords[1] + radius * math.cos(angle), 5)
+                    attempt += 1
+                used_est_coords.add((round(la, 3), round(ln, 3)))
+
             sup_by_code[code] = {
                 "code": code,
                 "name": str(s["supplier"]),
-                "city": "India",
-                "country": "India",
-                "lat": 19.07 + idx_s * 0.6,
-                "lng": 74.5 + idx_s * 0.7,
+                "city": geo["city"],
+                "country": geo["country"],
+                "lat": la,
+                "lng": ln,
+                "coordinate_source": geo["coordinate_source"],
+                "served_warehouses": sorted(served_whs),
                 "status": s.get("status", "active"),
                 "otd_score": float(s.get("reliability", 0.88)),
                 "quality_score": 0.94,
@@ -627,14 +670,21 @@ def _build_uploaded_dataset_snapshot(
                 "capacity_headroom": 0.75,
                 "lead_time_days": max(1, int(round(float(s.get("lead_time", 5))))),
             }
+        else:
+            existing_whs = set(sup_by_code[code].get("served_warehouses", [])) | served_whs
+            sup_by_code[code]["served_warehouses"] = sorted(existing_whs)
+
     if not sup_by_code:
+        anchor_coords = wh_coord_map.get(wh_codes[0], (21.1458, 79.0882))
         sup_by_code["SUP-PRIMARY"] = {
             "code": "SUP-PRIMARY",
             "name": "Primary Uploaded Supplier",
-            "city": "India",
-            "country": "India",
-            "lat": 19.07,
-            "lng": 72.87,
+            "city": warehouses[0]["city"] if warehouses else "India",
+            "country": warehouses[0]["country"] if warehouses else "India",
+            "lat": round(anchor_coords[0] + 0.15, 5),
+            "lng": round(anchor_coords[1] + 0.15, 5),
+            "coordinate_source": "estimated",
+            "served_warehouses": list(wh_codes),
             "status": "active",
             "otd_score": 0.90,
             "quality_score": 0.94,
@@ -1361,7 +1411,46 @@ def simulate_scenario(
                 }
             )
 
-    # Supplier health panel
+    # Supplier health panel & warehouse coordinates
+    served_by_sup: dict[str, set[str]] = defaultdict(set)
+    wh_by_sku: dict[str, set[str]] = defaultdict(set)
+    for (wh_k, sku_k) in inventory_init.keys():
+        wh_by_sku[sku_k].add(wh_k)
+    for (wh_k, sku_k) in demand_baselines.keys():
+        wh_by_sku[sku_k].add(wh_k)
+    for si in supplier_items:
+        sc = str(si.get("supplier_code") or "")
+        if sc:
+            served_by_sup[sc].update(wh_by_sku.get(str(si.get("sku") or ""), set()))
+    for ib in inbound:
+        sc = str(ib.get("supplier_code") or "")
+        wh_k = str(ib.get("warehouse_code") or "")
+        if sc and wh_k:
+            served_by_sup[sc].add(wh_k)
+
+    warehouses_out: list[dict[str, Any]] = []
+    for wc, wh in warehouses.items():
+        geo = resolve_location_coords(
+            name=str(wh.get("name") or wc),
+            code=wc,
+            city=str(wh.get("city") or ""),
+            country=str(wh.get("country") or ""),
+            lat=wh.get("lat"),
+            lng=wh.get("lng"),
+        )
+        wh_runways = [r for r in product_runways if r.warehouse_code == wc]
+        warehouses_out.append({
+            "code": wc,
+            "name": str(wh.get("name") or wc),
+            "city": geo["city"],
+            "country": geo["country"],
+            "lat": geo["lat"],
+            "lng": geo["lng"],
+            "coordinate_source": wh.get("coordinate_source") or geo["coordinate_source"],
+            "sku_count": len(wh_runways),
+            "total_stock": round(sum(r.current_stock for r in wh_runways), 2),
+        })
+
     supplier_health = []
     for code, sup in suppliers.items():
         disrupted = code in disrupted_sups
@@ -1377,14 +1466,25 @@ def simulate_scenario(
             ),
             1,
         )
+        sup_served = sup.get("served_warehouses") or sorted(served_by_sup.get(code, set())) or list(warehouses.keys())
+        sup_geo = resolve_location_coords(
+            name=str(sup.get("name") or code),
+            code=code,
+            city=str(sup.get("city") or ""),
+            country=str(sup.get("country") or ""),
+            lat=sup.get("lat"),
+            lng=sup.get("lng"),
+        )
         supplier_health.append(
             {
                 "code": code,
                 "name": sup["name"],
-                "city": sup["city"],
-                "country": sup["country"],
-                "lat": sup["lat"],
-                "lng": sup["lng"],
+                "city": sup_geo["city"],
+                "country": sup_geo["country"],
+                "lat": sup_geo["lat"],
+                "lng": sup_geo["lng"],
+                "coordinate_source": sup.get("coordinate_source") or sup_geo["coordinate_source"],
+                "served_warehouses": sup_served,
                 "status": "disrupted" if disrupted else sup["status"],
                 "effective_capacity_pct": eff_cap,
                 "otd_score": sup["otd_score"],
@@ -1533,6 +1633,7 @@ def simulate_scenario(
         network_graph={"nodes": nodes, "edges": edges},
         gantt_timeline=gantt_timeline,
         supplier_health=supplier_health,
+        warehouses=warehouses_out,
         risk_thresholds=RISK_THRESHOLDS,
         active_decisions_applied=len([a for a in approved_actions if a["status"] == "approved"]),
     )

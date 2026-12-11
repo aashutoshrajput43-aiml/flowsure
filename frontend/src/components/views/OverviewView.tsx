@@ -741,7 +741,11 @@ export function OverviewView({
 
         <GeographicNetworkMap
           suppliers={simulation.supplier_health}
-          warehouses={uniqueWarehouses}
+          warehouses={
+            simulation.warehouses && simulation.warehouses.length > 0
+              ? simulation.warehouses
+              : uniqueWarehouses
+          }
           mapboxToken={mapboxToken}
           onSelectSupplier={(code) => onInspect({ kind: "supplier", supplierCode: code })}
         />

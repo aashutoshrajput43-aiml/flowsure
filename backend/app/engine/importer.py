@@ -477,14 +477,23 @@ def commit_import(
                 (f"{org_id}-{r['sku']}", org_id, r["sku"], r["name"], r["item_type"], r["unit"], r["unit_cost"], r["selling_price"]),
             )
     elif entity_kind == "suppliers":
+        from .geo import resolve_location_coords
+
         for r in rows:
+            geo = resolve_location_coords(
+                name=str(r.get("name") or ""),
+                code=str(r.get("code") or ""),
+                city=str(r.get("city") or ""),
+                country=str(r.get("country") or ""),
+                try_live_geocode=True,
+            )
             conn.execute(
                 """
                 UPDATE suppliers
-                SET name = ?, city = ?, country = ?, status = ?, lead_time_days = ?
+                SET name = ?, city = ?, country = ?, lat = ?, lng = ?, status = ?, lead_time_days = ?
                 WHERE org_id = ? AND code = ?
                 """,
-                (r["name"], r["city"], r["country"], r["status"], r["lead_time_days"], org_id, r["code"]),
+                (r["name"], r["city"], r["country"], geo["lat"], geo["lng"], r["status"], r["lead_time_days"], org_id, r["code"]),
             )
             if conn.execute("SELECT changes()").fetchone()[0] == 0:
                 conn.execute(
@@ -492,9 +501,20 @@ def commit_import(
                     INSERT INTO suppliers (
                         id, org_id, code, name, city, country, lat, lng, status,
                         otd_score, quality_score, cost_score, capacity_headroom, lead_time_days
-                    ) VALUES (?, ?, ?, ?, ?, ?, 18.5, 73.8, ?, 0.90, 0.90, 0.80, 0.70, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0.90, 0.90, 0.80, 0.70, ?)
                     """,
-                    (f"{org_id}-{r['code']}", org_id, r["code"], r["name"], r["city"], r["country"], r["status"], r["lead_time_days"]),
+                    (
+                        f"{org_id}-{r['code']}",
+                        org_id,
+                        r["code"],
+                        r["name"],
+                        r["city"],
+                        r["country"],
+                        geo["lat"],
+                        geo["lng"],
+                        r["status"],
+                        r["lead_time_days"],
+                    ),
                 )
     elif entity_kind == "bom":
         for idx, r in enumerate(rows):

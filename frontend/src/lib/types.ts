@@ -283,6 +283,8 @@ export interface SimulationResult {
     country: string;
     lat: number;
     lng: number;
+    coordinate_source?: string;
+    served_warehouses?: string[];
     status: string;
     effective_capacity_pct: number;
     otd_score: number;
@@ -291,6 +293,17 @@ export interface SimulationResult {
     capacity_headroom: number;
     lead_time_days: number;
     resilience_score: number;
+  }>;
+  warehouses?: Array<{
+    code: string;
+    name: string;
+    city: string;
+    country: string;
+    lat: number;
+    lng: number;
+    coordinate_source?: string;
+    sku_count?: number;
+    total_stock?: number;
   }>;
   risk_thresholds: Record<string, string>;
   active_decisions_applied: number;
