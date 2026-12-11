@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import type LType from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
   CartesianGrid,
@@ -466,13 +467,8 @@ export function GeographicNetworkMap({
   onSelectSupplier: (code: string) => void;
 }) {
   const mapRef = useRef<HTMLDivElement | null>(null);
-  const leafletMapRef = useRef<{
-    fitBounds: (b: unknown, opts?: unknown) => void;
-    flyTo: (latlng: [number, number], zoom: number, opts?: unknown) => void;
-    invalidateSize: () => void;
-    remove: () => void;
-  } | null>(null);
-  const boundsRef = useRef<unknown>(null);
+  const leafletMapRef = useRef<LType.Map | null>(null);
+  const boundsRef = useRef<LType.LatLngBounds | null>(null);
   const markerLookupRef = useRef<Map<string, { openPopup: () => void; lat: number; lng: number }>>(new Map());
   const [leafletFailed, setLeafletFailed] = useState(false);
 
