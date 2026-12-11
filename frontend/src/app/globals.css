@@ -1,0 +1,329 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #EEF3FA;
+  --bg-elevated: #E3ECF8;
+  --bg-panel: #FFFFFF;
+  --ink: #0F1D36;
+  --ink-muted: #475569;
+  --border: #DCE5F2;
+  --border-strong: #C5D3E8;
+  --petrol: #1D5CE6;
+  --petrol-hover: #1549BF;
+  --petrol-dark: #0A1328;
+  --petrol-soft: #EBF2FF;
+  --brick: #DC2626;
+  --brick-soft: #FEE2E2;
+  --evergreen: #16A34A;
+  --evergreen-soft: #DCFCE7;
+  --amber: #B45309;
+  --amber-pill: #FDE68A;
+  --amber-soft: #FEF3C7;
+  --card-shadow: 0 4px 18px rgba(15, 29, 64, 0.06);
+}
+
+html.dark {
+  color-scheme: dark;
+  --bg: rgba(12, 20, 42, 0.56);
+  --bg-elevated: rgba(15, 25, 52, 0.72);
+  --bg-panel: rgba(9, 15, 32, 0.62);
+  --ink: #FFFFFF;
+  --ink-muted: #CBD5E1;
+  --border: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --petrol: #60A5FA;
+  --petrol-hover: #3B82F6;
+  --petrol-dark: #060C1A;
+  --petrol-soft: rgba(59, 130, 246, 0.18);
+  --brick: #FCA5A5;
+  --brick-soft: rgba(248, 113, 113, 0.18);
+  --evergreen: #4ADE80;
+  --evergreen-soft: rgba(74, 222, 128, 0.18);
+  --amber: #FCD34D;
+  --amber-pill: #FBBF24;
+  --amber-soft: rgba(251, 191, 36, 0.18);
+  --card-shadow: 0 12px 38px rgba(0, 0, 0, 0.55);
+}
+
+html {
+  font-size: 16.8px;
+}
+
+body {
+  background: radial-gradient(circle at 80% 0%, rgba(59, 130, 246, 0.08), transparent 45%), #050A18;
+  color: var(--ink);
+  font-family: var(--font-sans), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 15.5px;
+  line-height: 1.56;
+  letter-spacing: -0.005em;
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  color: #FFFFFF;
+}
+
+html.dark option {
+  background-color: #0B1328;
+  color: #FFFFFF;
+}
+
+@keyframes borderBeamRotate {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.glow-glass-box,
+.supply-card {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(15, 29, 64, 0.1);
+  color: var(--ink);
+}
+
+html.dark .glow-glass-box,
+html.dark .supply-card {
+  background-color: rgba(10, 16, 32, 0.58);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 42px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+}
+
+/* Smooth animated perimeter light beam matching reference video */
+.glow-glass-box::after,
+.supply-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  z-index: 20;
+  background: conic-gradient(
+    from var(--beam-angle, 180deg),
+    transparent 0deg,
+    transparent 265deg,
+    rgba(96, 165, 250, 0.18) 295deg,
+    rgba(255, 255, 255, 0.85) 335deg,
+    rgba(96, 165, 250, 0.45) 352deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: beamAngleCycle 7s linear infinite;
+}
+
+html:not(.dark) .glow-glass-box::after,
+html:not(.dark) .supply-card::after {
+  background: conic-gradient(
+    from var(--beam-angle, 180deg),
+    transparent 0deg,
+    transparent 275deg,
+    rgba(29, 92, 230, 0.14) 305deg,
+    rgba(29, 92, 230, 0.55) 338deg,
+    transparent 360deg
+  );
+}
+
+@property --beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes beamAngleCycle {
+  to {
+    --beam-angle: 360deg;
+  }
+}
+
+.workbench-hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.94) 0%, rgba(241, 246, 255, 0.9) 55%, rgba(223, 235, 255, 0.88) 100%);
+  backdrop-filter: blur(14px);
+  border: 1px solid #D5E2F7;
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(29, 92, 230, 0.1);
+  color: var(--ink);
+}
+
+html.dark .workbench-hero {
+  background: rgba(10, 16, 32, 0.58);
+  backdrop-filter: blur(14px);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 42px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+}
+
+article {
+  color: var(--ink);
+}
+
+.tubes-main-glass {
+  background: rgba(241, 245, 255, 0.84);
+  backdrop-filter: blur(8px);
+}
+
+html.dark .tubes-main-glass {
+  background: rgba(4, 8, 18, 0.34);
+  backdrop-filter: blur(4px);
+}
+
+/* Clean thin scrollbars in Day, Night, and Sidebar */
+.sidebar-scroll-hidden {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.22) transparent;
+}
+
+.sidebar-scroll-hidden::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar-scroll-hidden::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-scroll-hidden::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.38) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.45);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.7);
+}
+
+.workbench-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  z-index: 20;
+  background: conic-gradient(
+    from var(--beam-angle, 180deg),
+    transparent 0deg,
+    transparent 265deg,
+    rgba(96, 165, 250, 0.18) 295deg,
+    rgba(255, 255, 255, 0.85) 335deg,
+    rgba(96, 165, 250, 0.45) 352deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: beamAngleCycle 7s linear infinite;
+}
+
+.sidebar-midnight {
+  background: radial-gradient(circle at 20% 85%, rgba(37, 99, 235, 0.22), transparent 45%),
+    linear-gradient(180deg, #091326 0%, #0C1830 55%, #0A152B 100%);
+}
+
+*:focus-visible {
+  outline: 2px solid var(--petrol);
+  outline-offset: 2px;
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Status pattern fills so color is never the sole indicator */
+.hatch-caution {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--amber-soft),
+    var(--amber-soft) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+
+.hatch-shortage {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--brick-soft),
+    var(--brick-soft) 4px,
+    rgba(185, 56, 44, 0.22) 4px,
+    rgba(185, 56, 44, 0.22) 8px
+  );
+}
+
+@keyframes syncHighlight {
+  0% {
+    background-color: var(--petrol-soft);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.sync-flash {
+  animation: syncHighlight 1.6s ease-out;
+}
+
+.drawer-fade {
+  animation: fadeIn150 150ms ease-out;
+}
+
+@keyframes fadeIn150 {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

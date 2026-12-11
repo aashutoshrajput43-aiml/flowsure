@@ -1,0 +1,29 @@
+{
+  "trained_at": "2026-12-11T07:07:11.914568+00:00",
+  "source_file": "trained_supply_reference.csv",
+  "row_count": 3240,
+  "history_days": 90,
+  "pair_count": 36,
+  "train_rows": 2592,
+  "test_rows": 648,
+  "reference_mae": 1.037,
+  "spike_ratio_threshold": 1.8,
+  "spike_blend_weight": 0.45,
+  "detected_spike_pairs": {
+    "Sev pouch::Rau": 6.0
+  },
+  "short_history_dow_weights": [
+    0.984,
+    0.987,
+    0.978,
+    0.98,
+    0.975,
+    1.057,
+    1.038
+  ],
+  "suggestion_policy": {
+    "supplier_formula": "0.4*reliability + 0.3*norm(1/lead_time) + 0.3*norm(1/cost)",
+    "prefer_transfer_when_cheaper": true,
+    "flag_stockout_before_po_eta": true
+  }
+}
