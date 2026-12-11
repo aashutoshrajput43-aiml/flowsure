@@ -162,6 +162,17 @@ export function RelayApp() {
       });
   }, []);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onExpired = () => {
+      setUser(null);
+      setShowAuthPanel(true);
+      setAuthError("Your session expired after a server update. Please sign in again.");
+    };
+    window.addEventListener("relay:auth-expired", onExpired);
+    return () => window.removeEventListener("relay:auth-expired", onExpired);
+  }, []);
+
   async function loadWorkspace(targetUser: UserOut, force = false) {
     if (targetUser.role === "supplier") {
       setNav("integrations");

@@ -143,3 +143,11 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS revoked_tokens (
+                token_hash TEXT PRIMARY KEY,
+                revoked_at TEXT NOT NULL
+            )
+            """
+        )

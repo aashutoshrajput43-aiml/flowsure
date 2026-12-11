@@ -297,7 +297,10 @@ def demo_session(req: DemoSwitchRequest) -> dict[str, Any]:
 
 
 @app.post("/api/auth/logout")
-def logout(user: UserOut = Depends(get_current_user), authorization: Optional[str] = None) -> dict[str, str]:
+def logout(
+    user: UserOut = Depends(get_current_user),
+    authorization: Optional[str] = Header(default=None),
+) -> dict[str, str]:
     if authorization and authorization.startswith("Bearer "):
         delete_session(authorization.removeprefix("Bearer ").strip())
     return {"status": "signed_out"}

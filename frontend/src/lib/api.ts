@@ -69,6 +69,16 @@ async function apiFetch<T>(
     } catch {
       // ignore non-json error
     }
+    if (
+      res.status === 401 &&
+      typeof window !== "undefined" &&
+      getStoredToken() &&
+      path !== "/api/auth/login" &&
+      path !== "/api/auth/me"
+    ) {
+      setStoredToken(null);
+      window.dispatchEvent(new CustomEvent("relay:auth-expired", { detail: { message } }));
+    }
     throw new Error(message);
   }
   return res.json() as Promise<T>;
